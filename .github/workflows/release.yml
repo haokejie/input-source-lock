@@ -1,0 +1,59 @@
+name: Release macOS app
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check release version
+        shell: bash
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            printf 'Tag %s must match the app version v%s.\n' "$GITHUB_REF_NAME" "$version" >&2
+            exit 1
+          fi
+
+      - name: Run tests
+        run: swift test --disable-automatic-resolution
+
+      - name: Build and package the app
+        shell: bash
+        run: |
+          ./scripts/build-app.sh
+          app='.build/dist/输入法锁定.app'
+          test "$(xcrun lipo -archs "$app/Contents/MacOS/input-source-lock")" = arm64
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/input-source-lock-macos-arm64.zip"
+
+      - name: Publish to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat > "$notes" <<'NOTES'
+          下载下方的 macOS 安装包，解压后把「输入法锁定.app」拖到「应用程序」。适用于搭载 Apple 芯片的 Mac。
+
+          安装包采用本地签名。如果首次打开时 macOS 提示无法验证开发者，请确认安装包来自本仓库，再参考 Apple 的「仍要打开」步骤。 [Apple 支持](https://support.apple.com/zh-cn/102445)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/input-source-lock-macos-arm64.zip#输入法锁定（Apple 芯片）" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "输入法锁定 $GITHUB_REF_NAME" \
+            --notes-file "$notes"
