@@ -533,8 +533,8 @@ final class InputLockApp: NSObject, NSApplicationDelegate {
         }
 
         statusRow.title = title
-        guard let button = statusItem?.button, button.toolTip != title else { return }
-        button.toolTip = title
+        guard let button = statusItem?.button, button.image?.accessibilityDescription != title else { return }
         button.image = icon.image(accessibilityDescription: title)
+        button.setAccessibilityLabel(title)
     }
 }
